@@ -8,7 +8,7 @@ def chunk_text(pages, file_name, chunk_size=1200, overlap=200):
         if not text or text.strip() == "":
             continue
 
-        # Small page → keep whole page as one chunk
+        
         if len(text) <= chunk_size:
             chunks.append({
                 "chunk": text,
@@ -17,7 +17,7 @@ def chunk_text(pages, file_name, chunk_size=1200, overlap=200):
             })
             continue
 
-        # Large page → split into chunks
+        
         start = 0
         while start < len(text):
             end = start + chunk_size

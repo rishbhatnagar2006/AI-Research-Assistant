@@ -25,22 +25,22 @@ question = st.text_input("Ask a question")
 if st.button("Submit"):
 
     if question:
-        # ---------- STAGE 7 AGENT ----------
+        
         decision = agent_decision(question)
         st.write(f"Agent Decision: {decision}")
 
-        # ---------- DIRECT LLM ----------
+        
         if decision == "llm":
             answer = ask_llm(question, "")
 
             st.subheader("Answer")
             st.write(answer)
 
-        # ---------- RAG ----------
+        
         elif uploaded_files:
             all_chunks = []
 
-            # -------- PROCESS ALL PDFs --------
+            
             for uploaded_file in uploaded_files:
                 st.write(f"Processing: {uploaded_file.name}")
 
@@ -61,7 +61,7 @@ if st.button("Submit"):
                 all_chunks.extend(chunks)
                 print("Current total chunks:", len(all_chunks))
 
-            # -------- DEBUG ALL CHUNKS --------
+            
             print("\n===== ALL CHUNKS =====")
             for chunk in all_chunks[:5]:
                 print(chunk["document"], chunk["page"])
@@ -71,10 +71,10 @@ if st.button("Submit"):
             st.success("PDF text extracted successfully!")
             st.write(f"Total chunks created: {len(all_chunks)}")
 
-            # -------- VECTOR STORE --------
+            
             index, stored_chunks, bm25, metadata = create_vector_store(all_chunks)
 
-            # -------- SEARCH --------
+            
             relevant_chunks = search_chunks(
                 question,
                 index,
@@ -90,28 +90,17 @@ if st.button("Submit"):
                 print(chunk[:300])
                 print("----------------")
 
-            # -------- FILTER BY CANDIDATE --------
-            filtered_chunks = []
-            q = question.lower()
-
-            for chunk, meta in relevant_chunks:
-                doc_name = meta["document"].lower()
-
-                if "rishabh" in q and "rishabh" in doc_name:
-                    filtered_chunks.append((chunk, meta))
-
-                elif "akansha" in q and "akansha" in doc_name:
-                    filtered_chunks.append((chunk, meta))
-
-            if len(filtered_chunks) == 0:
-                filtered_chunks = relevant_chunks
+            
+            
+            
+            filtered_chunks = relevant_chunks
 
             print("\n===== FILTERED CHUNKS =====")
             for chunk, meta in filtered_chunks:
                 print(meta["document"], meta["page"])
                 print("----------------")
 
-            # -------- CONTEXT --------
+            
             context = "\n\n".join([
                 f"DOCUMENT: {meta['document']} | PAGE: {meta['page']}\n{chunk}"
                 for chunk, meta in filtered_chunks
@@ -120,13 +109,13 @@ if st.button("Submit"):
             st.subheader("Retrieved Context")
             st.write(context)
 
-            # -------- LLM WITH CONTEXT --------
+            
             answer = ask_llm(question, context)
 
             st.subheader("Answer")
             st.write(answer)
 
-            # -------- SOURCES --------
+            
             st.subheader("Sources")
             for chunk, meta in filtered_chunks:
                 st.write(
