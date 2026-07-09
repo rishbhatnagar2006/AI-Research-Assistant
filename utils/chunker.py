@@ -1,4 +1,13 @@
-def chunk_text(pages, file_name, chunk_size=1200, overlap=200):
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+def chunk_text(pages, file_name):
+
+    text_splitter = RecursiveCharacterTextSplitter(
+        chunk_size=1000,
+        chunk_overlap=200,
+        separators=["\n\n", "\n", ".", " ", ""]
+    )
+
     chunks = []
 
     for page_data in pages:
@@ -8,27 +17,13 @@ def chunk_text(pages, file_name, chunk_size=1200, overlap=200):
         if not text or text.strip() == "":
             continue
 
-        
-        if len(text) <= chunk_size:
-            chunks.append({
-                "chunk": text,
-                "page": page_no,
-                "document": file_name
-            })
-            continue
+        split_chunks = text_splitter.split_text(text)
 
-        
-        start = 0
-        while start < len(text):
-            end = start + chunk_size
-            chunk = text[start:end]
-
+        for chunk in split_chunks:
             chunks.append({
                 "chunk": chunk,
                 "page": page_no,
                 "document": file_name
             })
-
-            start += chunk_size - overlap
 
     return chunks

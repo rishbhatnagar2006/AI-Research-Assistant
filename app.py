@@ -11,6 +11,18 @@ st.set_page_config(
     layout="wide"
 )
 
+# ---------------- SESSION STATE ----------------
+
+if "index" not in st.session_state:
+    st.session_state.index = None
+    st.session_state.stored_chunks = None
+    st.session_state.bm25 = None
+    st.session_state.metadata = None
+    st.session_state.processed = False
+    st.session_state.file_names = []
+
+# ---------------- UI ----------------
+
 st.title("AI Research Assistant")
 st.write("Upload documents and ask questions.")
 
@@ -22,108 +34,168 @@ uploaded_files = st.sidebar.file_uploader(
 
 question = st.text_input("Ask a question")
 
-if st.button("Submit"):
+# ---------------- PROCESS PDFs ONLY ONCE ----------------
 
-    if question:
-        
-        decision = agent_decision(question)
-        st.write(f"Agent Decision: {decision}")
+if uploaded_files:
 
-        
-        if decision == "llm":
-            answer = ask_llm(question, "")
+    current_files = [file.name for file in uploaded_files]
 
-            st.subheader("Answer")
-            st.write(answer)
+    if current_files != st.session_state.file_names:
+        st.session_state.processed = False
+        st.session_state.file_names = current_files
 
-        
-        elif uploaded_files:
-            all_chunks = []
+    if not st.session_state.processed:
 
-            
+        all_chunks = []
+
+        with st.spinner("Processing PDFs and creating vector store..."):
+
             for uploaded_file in uploaded_files:
+
                 st.write(f"Processing: {uploaded_file.name}")
 
                 pages = extract_text_from_pdf(uploaded_file)
-
-                print(f"\n===== PDF: {uploaded_file.name} =====")
-
-                for p in pages:
-                    print(p["text"][:500])
 
                 chunks = chunk_text(
                     pages,
                     uploaded_file.name
                 )
 
-                print(f"Chunks from {uploaded_file.name}: {len(chunks)}")
-
                 all_chunks.extend(chunks)
-                print("Current total chunks:", len(all_chunks))
-
-            
-            print("\n===== ALL CHUNKS =====")
-            for chunk in all_chunks[:5]:
-                print(chunk["document"], chunk["page"])
-                print(chunk["chunk"][:200])
-                print("----------------")
 
             st.success("PDF text extracted successfully!")
             st.write(f"Total chunks created: {len(all_chunks)}")
 
-            
-            index, stored_chunks, bm25, metadata = create_vector_store(all_chunks)
-
-            
-            relevant_chunks = search_chunks(
-                question,
-                index,
-                stored_chunks,
-                bm25,
-                metadata,
-                top_k=15
+            index, stored_chunks, bm25, metadata = create_vector_store(
+                all_chunks
             )
 
-            print("\n===== RETRIEVED CHUNKS =====")
-            for chunk, meta in relevant_chunks:
-                print(meta["document"], meta["page"])
-                print(chunk[:300])
-                print("----------------")
+            st.session_state.index = index
+            st.session_state.stored_chunks = stored_chunks
+            st.session_state.bm25 = bm25
+            st.session_state.metadata = metadata
 
-            
-            
-            
-            filtered_chunks = relevant_chunks
+            st.session_state.processed = True
 
-            print("\n===== FILTERED CHUNKS =====")
-            for chunk, meta in filtered_chunks:
-                print(meta["document"], meta["page"])
-                print("----------------")
+            st.success("Vector store created successfully!")
 
-            
-            context = "\n\n".join([
-                f"DOCUMENT: {meta['document']} | PAGE: {meta['page']}\n{chunk}"
-                for chunk, meta in filtered_chunks
-            ])
+# ---------------- QUESTION ANSWERING ----------------
 
-            st.subheader("Retrieved Context")
-            st.write(context)
+if st.button("Submit"):
 
-            
-            answer = ask_llm(question, context)
+    if not question:
+        st.warning("Please enter a question.")
+
+    else:
+
+        decision=agent_decision(
+            question,
+            False
+        )
+
+        if st.session_state.processed and decision!= "calculator":
+            decision="retrieval"
+
+        
+
+        st.write("Decision =", decision)
+        st.write("Processed =", st.session_state.processed)
+
+
+        # ---------- CALCULATOR ----------
+
+        if decision == "calculator":
+
+            try:
+
+                expression = (
+                    question.lower()
+                    .replace("calculate", "")
+                    .replace("what is", "")
+                    .strip()
+                )
+
+                result = eval(expression)
+
+                st.subheader("Calculator Result")
+                st.write(result)
+
+            except Exception:
+                st.error("Invalid calculation.")
+
+        # ---------- DOCUMENT MODE ----------
+
+        elif st.session_state.processed:
+
+            full_document_keywords = [
+                "summarize",
+                "summary",
+                "overview",
+                "compare",
+                "comparison",
+                "difference",
+                "differences",
+                "analyze",
+                "analyse",
+                "review",
+                "evaluate"
+            ]
+
+            # Use full documents for summary/comparison
+            if any(
+                keyword in question.lower()
+                for keyword in full_document_keywords
+            ):
+
+                relevant_chunks = list(
+                    zip(
+                        st.session_state.stored_chunks,
+                        st.session_state.metadata
+                    )
+                )
+
+            # Use RAG retrieval for factual questions
+            else:
+
+                relevant_chunks = search_chunks(
+                    question,
+                    st.session_state.index,
+                    st.session_state.stored_chunks,
+                    st.session_state.bm25,
+                    st.session_state.metadata,
+                    top_k=15
+                )
+
+            context = "\n\n".join(
+                [
+                    f"DOCUMENT: {meta['document']} | PAGE: {meta['page']}\n{chunk}"
+                    for chunk, meta in relevant_chunks
+                ]
+            )
+
+            answer = ask_llm(
+                question,
+                context
+            )
 
             st.subheader("Answer")
             st.write(answer)
 
-            
-            st.subheader("Sources")
-            for chunk, meta in filtered_chunks:
-                st.write(
-                    f"Document: {meta['document']} | Page: {meta['page']}"
-                )
+            with st.expander("Sources"):
+                for _, meta in relevant_chunks:
+                    st.write(
+                        f"Document: {meta['document']} | "
+                        f"Page: {meta['page']}"
+                    )
+
+        # ---------- GENERAL LLM ----------
 
         else:
-            st.warning("Please upload PDFs for document-based questions.")
 
-    else:
-        st.warning("Please enter a question.")
+            answer = ask_llm(
+                question,
+                ""
+            )
+
+            st.subheader("Answer")
+            st.write(answer)

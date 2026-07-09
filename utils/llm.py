@@ -60,8 +60,16 @@ Before final answer, internally verify:
 STRICT RULES:
 - Never hallucinate document information
 - Never invent facts from missing context
-- If answer is not in retrieved document, say:
-  "I could not find this in the uploaded documents."
+-If context is provided:
+- Answer using the context.
+- If the question is vague such as
+  "summarize it",
+  "summarize this",
+  "compare them",
+  "explain this",
+  assume the user is referring to the uploaded documents.
+
+Only say information is missing if the context truly does not contain it.
 - For general questions without documents, answer normally
 - Keep answers clear and structured
 - Explain step-by-step when required
