@@ -6,7 +6,7 @@ load_dotenv()
 
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
-def ask_llm(question, context):
+def ask_llm(question, context,history=""):
     prompt = f"""
 You are AI Research Assistant, an intelligent multi-stage AI system.
 
@@ -75,6 +75,9 @@ Only say information is missing if the context truly does not contain it.
 - Explain step-by-step when required
 - If calculation is needed, solve carefully
 - If coding question is asked, provide code with explanation
+
+Conversation History:
+{history}
 
 Retrieved Context:
 {context}

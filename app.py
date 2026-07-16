@@ -1,9 +1,15 @@
 import streamlit as st
+from utils.query_rewriter import rewrite_query
 from utils.pdf_reader import extract_text_from_pdf
 from utils.llm import ask_llm
 from utils.chunker import chunk_text
 from vector_store.vector_db import create_vector_store, search_chunks
 from utils.agent import agent_decision
+
+from memory.memory import (
+    update_memory,
+    get_memory_value
+)
 
 st.set_page_config(
     page_title="AI Research Assistant",
@@ -11,7 +17,10 @@ st.set_page_config(
     layout="wide"
 )
 
-# ---------------- SESSION STATE ----------------
+
+
+if "chat_history" not in st.session_state:
+    st.session_state.chat_history = []
 
 if "index" not in st.session_state:
     st.session_state.index = None
@@ -21,10 +30,17 @@ if "index" not in st.session_state:
     st.session_state.processed = False
     st.session_state.file_names = []
 
-# ---------------- UI ----------------
+
 
 st.title("AI Research Assistant")
 st.write("Upload documents and ask questions.")
+
+update_memory(
+    "last_project",
+    "AI Research Assistant"
+)
+
+
 
 uploaded_files = st.sidebar.file_uploader(
     "Upload PDFs",
@@ -34,9 +50,14 @@ uploaded_files = st.sidebar.file_uploader(
 
 question = st.text_input("Ask a question")
 
-# ---------------- PROCESS PDFs ONLY ONCE ----------------
+
 
 if uploaded_files:
+
+    update_memory(
+        "last_document_type",
+        "pdf"
+    )
 
     current_files = [file.name for file in uploaded_files]
 
@@ -48,13 +69,24 @@ if uploaded_files:
 
         all_chunks = []
 
-        with st.spinner("Processing PDFs and creating vector store..."):
+        with st.spinner(
+            "Processing PDFs and creating vector store..."
+        ):
 
             for uploaded_file in uploaded_files:
 
-                st.write(f"Processing: {uploaded_file.name}")
+                st.write(
+                    f"Processing: {uploaded_file.name}"
+                )
 
-                pages = extract_text_from_pdf(uploaded_file)
+                update_memory(
+                    "uploaded_domains",
+                    uploaded_file.name
+                )
+
+                pages = extract_text_from_pdf(
+                    uploaded_file
+                )
 
                 chunks = chunk_text(
                     pages,
@@ -63,11 +95,16 @@ if uploaded_files:
 
                 all_chunks.extend(chunks)
 
-            st.success("PDF text extracted successfully!")
-            st.write(f"Total chunks created: {len(all_chunks)}")
+            st.success(
+                "PDF text extracted successfully!"
+            )
 
-            index, stored_chunks, bm25, metadata = create_vector_store(
-                all_chunks
+            st.write(
+                f"Total chunks created: {len(all_chunks)}"
+            )
+
+            index, stored_chunks, bm25, metadata = (
+                create_vector_store(all_chunks)
             )
 
             st.session_state.index = index
@@ -77,32 +114,72 @@ if uploaded_files:
 
             st.session_state.processed = True
 
-            st.success("Vector store created successfully!")
+            st.success(
+                "Vector store created successfully!"
+            )
 
-# ---------------- QUESTION ANSWERING ----------------
+
 
 if st.button("Submit"):
 
     if not question:
-        st.warning("Please enter a question.")
+        st.warning(
+            "Please enter a question."
+        )
 
     else:
 
-        decision=agent_decision(
+        
+        update_memory(
+            "favorite_topics",
+            question
+        )
+
+        
+
+        if question.lower() == "what was my last project":
+            st.write(
+                get_memory_value(
+                    "last_project"
+                )
+            )
+            st.stop()
+
+        if question.lower() == "which document did i upload last":
+            st.write(
+                get_memory_value(
+                    "last_document_used"
+                )
+            )
+            st.stop()
+
+        if question.lower() == "which tool did you use last":
+            st.write(
+                get_memory_value(
+                    "last_tool_used"
+                )
+            )
+            st.stop()
+
+        
+
+        decision = agent_decision(
             question,
             False
         )
 
-        if st.session_state.processed and decision!= "calculator":
-            decision="retrieval"
+        if (
+            st.session_state.processed
+            and decision != "calculator"
+        ):
+            decision = "retrieval"
+
+        update_memory(
+            "last_tool_used",
+            decision
+        )
 
         
-
-        st.write("Decision =", decision)
-        st.write("Processed =", st.session_state.processed)
-
-
-        # ---------- CALCULATOR ----------
 
         if decision == "calculator":
 
@@ -110,22 +187,36 @@ if st.button("Submit"):
 
                 expression = (
                     question.lower()
-                    .replace("calculate", "")
-                    .replace("what is", "")
+                    .replace(
+                        "calculate",
+                        ""
+                    )
+                    .replace(
+                        "what is",
+                        ""
+                    )
                     .strip()
                 )
 
                 result = eval(expression)
 
-                st.subheader("Calculator Result")
+                st.subheader(
+                    "Calculator Result"
+                )
+
                 st.write(result)
 
             except Exception:
-                st.error("Invalid calculation.")
+                st.error(
+                    "Invalid calculation."
+                )
 
-        # ---------- DOCUMENT MODE ----------
+        
 
-        elif st.session_state.processed:
+        elif (
+            decision == "retrieval"
+            and st.session_state.processed
+        ):
 
             full_document_keywords = [
                 "summarize",
@@ -141,7 +232,6 @@ if st.button("Submit"):
                 "evaluate"
             ]
 
-            # Use full documents for summary/comparison
             if any(
                 keyword in question.lower()
                 for keyword in full_document_keywords
@@ -154,17 +244,51 @@ if st.button("Submit"):
                     )
                 )
 
-            # Use RAG retrieval for factual questions
             else:
 
+                rewritten_question = rewrite_query(
+                    question
+                )
+
                 relevant_chunks = search_chunks(
-                    question,
+                    rewritten_question,
                     st.session_state.index,
                     st.session_state.stored_chunks,
                     st.session_state.bm25,
                     st.session_state.metadata,
                     top_k=15
                 )
+
+            
+
+            if len(relevant_chunks) > 0:
+
+                update_memory(
+                    "last_document_used",
+                    relevant_chunks[0][1]["document"]
+                )
+
+                pages_used = []
+
+                for _, meta in relevant_chunks:
+                    pages_used.append(
+                        meta["page"]
+                    )
+
+                update_memory(
+                    "last_pages_used",
+                    pages_used
+                )
+
+            
+
+            history = "\n".join(
+                [
+                    f"User: {item['question']}\nAssistant: {item['answer']}"
+                    for item in
+                    st.session_state.chat_history[-5:]
+                ]
+            )
 
             context = "\n\n".join(
                 [
@@ -175,26 +299,56 @@ if st.button("Submit"):
 
             answer = ask_llm(
                 question,
-                context
+                context,
+                history
+            )
+
+            st.session_state.chat_history.append(
+                {
+                    "question": question,
+                    "answer": answer
+                }
             )
 
             st.subheader("Answer")
             st.write(answer)
 
-            with st.expander("Sources"):
+            with st.expander(
+                "Sources"
+            ):
+
                 for _, meta in relevant_chunks:
+
                     st.write(
-                        f"Document: {meta['document']} | "
-                        f"Page: {meta['page']}"
+                        f"Document: "
+                        f"{meta['document']} | "
+                        f"Page: "
+                        f"{meta['page']}"
                     )
 
-        # ---------- GENERAL LLM ----------
+       
 
         else:
 
+            history = "\n".join(
+                [
+                    f"User: {item['question']}\nAssistant: {item['answer']}"
+                    for item in
+                    st.session_state.chat_history[-5:]
+                ]
+            )
+
             answer = ask_llm(
                 question,
-                ""
+                "",
+                history
+            )
+
+            st.session_state.chat_history.append(
+                {
+                    "question": question,
+                    "answer": answer
+                }
             )
 
             st.subheader("Answer")

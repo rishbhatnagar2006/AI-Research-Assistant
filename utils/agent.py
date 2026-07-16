@@ -1,3 +1,5 @@
+import re
+
 def agent_decision(question, pdf_uploaded):
 
     question = question.lower().strip()
@@ -11,25 +13,23 @@ def agent_decision(question, pdf_uploaded):
         "percentage"
     ]
 
-    # Calculator keyword detection
-    words=question.split()
+    words = question.split()
+
     
     for word in calculator_keywords:
         if word in words:
             return "calculator"
 
-    # Mathematical expression detection
-    math_symbols = ["+", "-", "*", "/"]
+    
+    if re.fullmatch(
+        r"[0-9+\-*/(). ]+",
+        question
+    ):
+        return "calculator"
 
-    if any(symbol in question for symbol in math_symbols):
-        numbers_present = any(char.isdigit() for char in question)
-
-        if numbers_present:
-            return "calculator"
-
-    # If a PDF exists, use retrieval
+    
     if pdf_uploaded:
         return "retrieval"
 
-    # Otherwise use normal LLM
+    
     return "llm"
